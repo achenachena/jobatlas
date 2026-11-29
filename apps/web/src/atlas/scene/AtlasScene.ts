@@ -24,7 +24,7 @@ export interface GeoData {
   neighbours: Polygon[];
   lakes: Polygon[];
 }
-export interface SceneCity {
+interface SceneCity {
   id: string;
   name: string;
   lon: number;
@@ -112,6 +112,8 @@ function lerpState(a: CameraState, b: CameraState, t: number): CameraState {
     el: a.el + (b.el - a.el) * t,
   };
 }
+/** Narrow common footprint keeps hundreds of bodies readable; height still encodes count. */
+const BODY_R = CEL.bodyDiameter / 2;
 const SEGMENTS = 32;
 const BODY_RINGS = 4;
 const CAP_RINGS = 10;
@@ -123,7 +125,8 @@ const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 
 /** Unit revolved profile: aProf = (profile parameter, angle). Parameter -1 is the bottom
  * centre, -0.5 the bottom rim, 0..1 the side, 1..2 the shoulder arc, 3 the top centre. */
-export function domeGeometry(segments = SEGMENTS, capRings = CAP_RINGS): THREE.InstancedBufferGeometry {
+function domeGeometry(): THREE.InstancedBufferGeometry {
+  const segments = SEGMENTS, capRings = CAP_RINGS;
   const prof: number[] = [];
   const index: number[] = [];
   const ring = (p: number) => {
@@ -153,16 +156,13 @@ export function domeGeometry(segments = SEGMENTS, capRings = CAP_RINGS): THREE.I
   // three.js needs a position attribute to size draws; the shader ignores it
   g.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(prof.length * 1.5), 3));
   g.setIndex(index);
-  g.setAttribute("iPos", new THREE.InstancedBufferAttribute(new Float32Array(MAX_BODIES * 3), 3).setUsage(THREE.DynamicDrawUsage));
-  g.setAttribute("iH", new THREE.InstancedBufferAttribute(new Float32Array(MAX_BODIES), 1).setUsage(THREE.DynamicDrawUsage));
-  g.setAttribute("iR", new THREE.InstancedBufferAttribute(new Float32Array(MAX_BODIES), 1).setUsage(THREE.DynamicDrawUsage));
-  g.setAttribute("iLine", new THREE.InstancedBufferAttribute(new Float32Array(MAX_BODIES), 1).setUsage(THREE.DynamicDrawUsage));
-  g.setAttribute("iBase", new THREE.InstancedBufferAttribute(new Float32Array(MAX_BODIES), 1).setUsage(THREE.DynamicDrawUsage));
+  for (const [name, size] of [["iPos", 3], ["iH", 1], ["iR", 1], ["iLine", 1], ["iBase", 1]] as const)
+    g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(MAX_BODIES * size), size).setUsage(THREE.DynamicDrawUsage));
   g.instanceCount = 0;
   return g;
 }
 
-export const DOME_VERTEX = /* glsl */ `
+const DOME_VERTEX = /* glsl */ `
 uniform float uR;
 uniform float uPx;
 uniform float uCompare;
@@ -480,7 +480,7 @@ export class AtlasScene {
 
     const uniforms = {
       uCompare: { value: 0 },
-      uR: { value: CEL.bodyDiameter / 2 },
+      uR: { value: BODY_R },
       uPx: { value: 1 },
       uLight: { value: LIGHT.clone() },
       uLit: { value: new THREE.Color(CEL.dataLight) },
@@ -657,14 +657,6 @@ export class AtlasScene {
     this.invalidate();
   }
 
-  /** Stable drawing order for the level of detail: highest known count in the loaded data
-   * first (ties by city id). Frozen by the caller during playback. */
-  setPriority(list: { id: string; max: number }[]): void {
-    this.priority = list;
-    this.fitHome(!this.interacted);
-    this.updateDetail();
-  }
-
   /** While playing, the expanded set does not follow each frame's counts. */
   setFrozen(frozen: boolean): void {
     this.frozen = frozen;
@@ -838,9 +830,7 @@ export class AtlasScene {
 
   private layout(now: number): boolean {
     if (!this.bodies.length) return false;
-    const R = this.bodyRadius();
     const px = this.worldPerPx();
-    this.domeMat.uniforms.uR!.value = R;
     this.domeMat.uniforms.uPx!.value = px;
     const pos = this.domeGeo.getAttribute("iPos") as THREE.InstancedBufferAttribute;
     const radii = this.domeGeo.getAttribute("iR") as THREE.InstancedBufferAttribute;
@@ -856,9 +846,10 @@ export class AtlasScene {
     const dt = Math.max(0, now - this.layoutTime);
     this.layoutTime = now;
     const blend = this.opts.reducedMotion ? 1 : 1 - Math.exp(-dt / 65);
-    this.bodies.forEach((b) => {
-      const t = this.opts.reducedMotion ? 1 : Math.min(1, Math.max(0, (now - this.tweenStart) / (this.comparison ? 90 : CEL.motion.height)));
-      if (t < 1) moving = true;
+    const heightMs = this.comparison ? 90 : CEL.motion.height;
+    const t = this.opts.reducedMotion ? 1 : Math.min(1, Math.max(0, (now - this.tweenStart) / heightMs));
+    if (t < 1) moving = true;
+    for (const b of this.bodies) {
       b.shown = b.from + (b.to - b.from) * (this.comparison ? t : ease(t));
       const marked = b.id === this.selected || b.id === this.hovered;
       const baseline = this.comparison?.baseline.get(b.id);
@@ -884,7 +875,7 @@ export class AtlasScene {
         pos.setXYZ(n, v.x, this.landTop, v.z);
         hAttr.setX(n, b.shown * scale);
         baseAttr.setX(n, comparable ? heightFor(baseline, this.scaleMax) * scale : -1);
-        const radius = Math.min(R, v.radius);
+        const radius = Math.min(BODY_R, v.radius);
         radii.setX(n, v.radius);
         lineAttr.setX(n, Math.min(marked ? CEL.line.selected : CEL.line.data, radius / px * 0.22));
         if (Math.hypot(b.x - v.x, b.z - v.z) > 1) {
@@ -893,14 +884,14 @@ export class AtlasScene {
         }
         n++;
       }
-    });
+    }
     leaders.needsUpdate = true;
     this.leaders.geometry.setDrawRange(0, leaderCount);
     this.domeGeo.instanceCount = n;
     this.contactGeo.instanceCount = n;
     pos.needsUpdate = radii.needsUpdate = hAttr.needsUpdate = lineAttr.needsUpdate = baseAttr.needsUpdate = true;
     this.settledPx = off / px;
-    this.heightsDone = this.opts.reducedMotion || now - this.tweenStart >= (this.comparison ? 90 : CEL.motion.height);
+    this.heightsDone = t >= 1;
     return moving;
   }
 
@@ -908,11 +899,6 @@ export class AtlasScene {
 
   private worldPerPx(): number {
     return (this.camera.top - this.camera.bottom) / (this.host.clientHeight || 1);
-  }
-
-  /** Narrow common footprint keeps hundreds of bodies readable; height still encodes count. */
-  private bodyRadius(): number {
-    return CEL.bodyDiameter / 2;
   }
 
   /** The safe rectangle in CSS px: [left, top, width, height], and where the home view centres. */
@@ -989,12 +975,10 @@ export class AtlasScene {
     this.updateCamera();
   }
 
-  /** light and contact-shadow direction for the current camera turn */
-  private turn = 0;
-
   private updateCamera(updateBodies = true): void {
-    this.turn = ((this.azimuth - CEL.azimuth) * Math.PI) / 180;
-    (this.domeMat.uniforms.uLight!.value as THREE.Vector3).copy(LIGHT).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.turn);
+    // the light turns with the camera around the vertical
+    const turn = ((this.azimuth - CEL.azimuth) * Math.PI) / 180;
+    (this.domeMat.uniforms.uLight!.value as THREE.Vector3).copy(LIGHT).applyAxisAngle(THREE.Object3D.DEFAULT_UP, turn);
     const aspect = (this.host.clientWidth || 1) / (this.host.clientHeight || 1);
     const halfH = this.homeHalfH / this.zoom;
     this.camera.left = -halfH * aspect;
@@ -1008,7 +992,6 @@ export class AtlasScene {
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
     this.domeMat.uniforms.uPx!.value = this.worldPerPx();
-    this.domeMat.uniforms.uR!.value = this.bodyRadius();
     // Translation and azimuth change only the view/uniforms, not instance geometry.
     if (updateBodies) this.markLayout();
   }
@@ -1042,9 +1025,11 @@ export class AtlasScene {
     // A selected city's whole body counts as content, so turning the map never leaves it
     // standing past an edge the land pins to the screen.
     const picked = this.selected ? this.bodies[this.byId.get(this.selected) ?? -1] : undefined;
-    if (picked && picked.radius > 0)
-      for (const py of [this.landTop, this.landTop + picked.shown * this.heightScale(zoom, el)]) {
-        const p = new THREE.Vector3(picked.chartX, py, picked.chartZ);
+    const sel = picked && picked.radius > 0 ? picked : undefined;
+    const tip = sel ? this.landTop + sel.shown * this.heightScale(zoom, el) : 0;
+    if (sel)
+      for (const py of [this.landTop, tip]) {
+        const p = new THREE.Vector3(sel.chartX, py, sel.chartZ);
         u0 = Math.min(u0, p.dot(right)); u1 = Math.max(u1, p.dot(right));
         v0 = Math.min(v0, p.dot(up)); v1 = Math.max(v1, p.dot(up));
       }
@@ -1073,9 +1058,7 @@ export class AtlasScene {
     if (land) {
       const inset = 0.15 * Math.min(safe.w, safe.h) * k;
       // never push a selected city's body out of view: a coastal city may show more sea
-      const sel = this.selected ? this.bodies[this.byId.get(this.selected) ?? -1] : undefined;
-      const tip = sel ? this.landTop + sel.shown * this.heightScale(zoom, el) : 0;
-      const keepsSelected = (cx: number, cy: number) => !sel || sel.radius <= 0 || [this.landTop, tip].every((py) => {
+      const keepsSelected = (cx: number, cy: number) => !sel || [this.landTop, tip].every((py) => {
         const p = new THREE.Vector3(sel.chartX, py, sel.chartZ), g = new THREE.Vector3(cx, this.landTop, -cy);
         const X = W / 2 + (p.dot(right) - g.dot(right)) / k, Y = H / 2 - (p.dot(up) - g.dot(up)) / k;
         return X >= 0 && X <= W && Y >= 0 && Y <= H;
@@ -1336,7 +1319,7 @@ export class AtlasScene {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
-    const rPx = this.bodyRadius() / this.worldPerPx();
+    const rPx = BODY_R / this.worldPerPx();
     let best: string | null = null;
     let bestD = 8;
     for (const b of this.bodies) {
@@ -1368,7 +1351,7 @@ export class AtlasScene {
   anchors(ids?: ReadonlySet<string>): Anchor[] {
     const w = this.host.clientWidth;
     const h = this.host.clientHeight;
-    const r = this.bodyRadius() / this.worldPerPx();
+    const r = BODY_R / this.worldPerPx();
     const out: Anchor[] = [];
     // Labels request a small reference set; do not scan the whole gazetteer per frame.
     const bodies = ids ? [...ids].map(id => this.bodies[this.byId.get(id) ?? -1]).filter((b): b is Body => !!b) : this.bodies;
@@ -1392,7 +1375,7 @@ export class AtlasScene {
 
   /** World-space footprint audit, also useful to verify rendered boundary/spacing invariants. */
   footprints(): { id: string; x: number; z: number; radius: number; clearance: number }[] {
-    return this.bodies.filter(b => this.isBody(b)).map(b => ({ id: b.id, x: b.chartX, z: b.chartZ, radius: Math.min(this.bodyRadius(), b.radius), clearance: this.clearanceAt(b.chartX, -b.chartZ) }));
+    return this.bodies.filter(b => this.isBody(b)).map(b => ({ id: b.id, x: b.chartX, z: b.chartZ, radius: Math.min(BODY_R, b.radius), clearance: this.clearanceAt(b.chartX, -b.chartZ) }));
   }
 
   onFrame(cb: () => void): () => void {
@@ -1437,18 +1420,11 @@ export class AtlasScene {
     this.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
       mesh.geometry?.dispose?.();
-      const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
-      for (const m of mats) {
-        for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose();
-        m.dispose();
-      }
+      for (const m of [mesh.material ?? []].flat()) m.dispose();
     });
-    this.domeGeo.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.listeners.clear();
     this.settleListeners.clear();
   }
 }
-
-export { webglAvailable } from "./webgl";

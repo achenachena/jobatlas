@@ -198,7 +198,6 @@ export function AtlasApp() {
     if (playing) return setPlaying(false);
     if (!historyStart || !dataThrough) return;
     // From the end, replay from the start of the history.
-    if (quick) { if (quickPlaying) replay.pause(); else if (replay.phase === "ended") replay.replay(); else replay.begin(); return; }
     if (latest) set({ date: addDays(historyStart, WINDOW_DAYS[sel.window] - 1) });
     setPlaying(true);
   };

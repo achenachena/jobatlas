@@ -2,7 +2,7 @@
  * Defaults stay minimal (brand, occupation, timeline, map icons); everything else opens
  * from "More" or from the date and city notes. */
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import {
   atlasGet,
@@ -17,7 +17,7 @@ import {
   type WindowKey,
 } from "../api";
 import { fmtDay, fmtNum, windowLabel, WINDOW_NAME } from "../format";
-import { changeLabel } from "../replay";
+import { changeText } from "../replay";
 import { legendTicks } from "../scale";
 import { addDays, daysBetween } from "../state";
 import s from "./atlas.module.css";
@@ -47,19 +47,23 @@ export function Icon({ name }: { name: keyof typeof ICONS }) {
   );
 }
 
-/** Closes a popup on Escape (focus back to its opener) and on a press outside it. */
-function useDismiss(open: boolean, box: RefObject<HTMLElement | null>, opener: RefObject<HTMLElement | null>, close: () => void) {
+/** A popup's open state and refs; it closes on Escape (focus back to its opener) and on a
+ * press outside it. */
+function usePopup<T extends HTMLElement>() {
+  const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const box = useRef<T>(null);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
-      close();
+      setOpen(false);
       opener.current?.focus();
     };
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (!box.current?.contains(t) && !opener.current?.contains(t)) close();
+      if (!box.current?.contains(t) && !opener.current?.contains(t)) setOpen(false);
     };
     window.addEventListener("keydown", onKey, true);
     document.addEventListener("pointerdown", onDown);
@@ -67,7 +71,8 @@ function useDismiss(open: boolean, box: RefObject<HTMLElement | null>, opener: R
       window.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onDown);
     };
-  }, [open, box, opener, close]);
+  }, [open]);
+  return { open, setOpen, opener, box };
 }
 
 /** Arrow keys move between the items of a menu. */
@@ -94,7 +99,7 @@ export function Brand(p: {
   switcher?: ReactNode;
 }) {
   const occs = p.caps?.occupations ?? [{ id: "all", label: "All jobs", note: "" }];
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, opener: btn, box: menu } = usePopup<HTMLDivElement>();
   const [rankingDay, setRankingDay] = useState<string | null>(null);
   const ranking = useQuery({
     queryKey: ["occupation-ranking", p.dataset, p.caps?.release_id, p.window, rankingDay],
@@ -106,10 +111,6 @@ export function Brand(p: {
     }))),
   });
   const ranked = [...occs].sort((a, b) => a.id === "all" ? -1 : b.id === "all" ? 1 : (ranking.data?.get(b.id) ?? -1) - (ranking.data?.get(a.id) ?? -1));
-  const btn = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const close = useRef(() => setOpen(false)).current;
-  useDismiss(open, menu, btn, close);
   useEffect(() => {
     if (open) menu.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus();
   }, [open]);
@@ -225,7 +226,7 @@ const LOWER_BOUND =
   "Includes backfilled days, counted only from postings still open when collection started: the real number is at least this.";
 
 /** "≈ lower bound" next to a number that includes backfilled days. */
-export function LowerBound() {
+function LowerBound() {
   const id = useId();
   return (
     <>
@@ -238,17 +239,17 @@ export function LowerBound() {
 }
 
 /** What a dataset covers, from its capabilities (Job Bank keeps its existing wording). */
-export function coverageText(caps: Capabilities | undefined): string {
+function coverageText(caps: Capabilities | undefined): string {
   if (caps?.data_mode === "demo") return "Generated demo data";
   if (caps?.dataset_id && caps.refresh === "hourly")
     return `Postings from ${caps.employers == null ? "employers'" : `${fmtNum(caps.employers)} employers'`} own career pages — mostly tech and corporate. Not the whole job market.`;
   return "Source: Job Bank open data (monthly)";
 }
 
-/** The map corner's source line: the dataset's attribution and, for hourly data, its age. */
 /** Reference data named in the source line when /sources attributes it. */
 const REFERENCE_SOURCES: [string, RegExp][] = [["Statistics Canada", /Statistics Canada/], ["GeoNames", /GeoNames/], ["Natural Earth", /Natural Earth/]];
 
+/** The map corner's source line: the dataset's attribution and, for hourly data, its age. */
 export function SourceLine(p: {
   dataset: Dataset;
   caps: Capabilities | undefined;
@@ -286,11 +287,7 @@ export function SourceLine(p: {
 export type MoreItem = "cities" | "scale" | "sources";
 
 export function MoreMenu(p: { onPick: (item: MoreItem) => void; disabled: boolean }) {
-  const [open, setOpen] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const close = useRef(() => setOpen(false)).current;
-  useDismiss(open, menu, btn, close);
+  const { open, setOpen, opener: btn, box: menu } = usePopup<HTMLDivElement>();
   useEffect(() => {
     if (open) menu.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
   }, [open]);
@@ -434,7 +431,7 @@ export function TimelineBar(p: {
   canPlay: boolean;
   playReason: string | null;
   speed: number;
-  gaps: { start: string; end: string }[];
+  gaps: Gap[];
   /** days counted only from postings still open when collection started */
   backfilled: Gap[];
   partialDay: boolean;
@@ -451,12 +448,12 @@ export function TimelineBar(p: {
   const total = Math.max(1, daysBetween(p.historyStart, p.dataThrough));
   const idx = daysBetween(p.historyStart, p.day);
   const id = useId();
-  const [open, setOpen] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const close = useRef(() => setOpen(false)).current;
-  useDismiss(open, box, btn, close);
+  const { open, setOpen, opener: btn, box } = usePopup<HTMLDivElement>();
   const label = windowLabel(p.day, p.window);
+  const span = (g: Gap) => ({
+    left: `${(100 * daysBetween(p.historyStart, g.start)) / total}%`,
+    width: `${Math.max(0.6, (100 * (daysBetween(g.start, g.end) + 1)) / total)}%`,
+  });
   return (
     <section className={s.timeline} aria-label="Timeline">
       <div className={s.playbackGroup}>
@@ -514,30 +511,9 @@ export function TimelineBar(p: {
       </div>
       <div className={s.sliderWrap}>
         {p.backfilled.map((g) => (
-          <span
-            key={`b${g.start}`}
-            className={s.backfillMark}
-            tabIndex={0}
-            role="note"
-            aria-label={`${g.start} – ${g.end}: ${BACKFILLED}`}
-            data-tip={BACKFILLED}
-            style={{
-              left: `${(100 * daysBetween(p.historyStart, g.start)) / total}%`,
-              width: `${Math.max(0.6, (100 * (daysBetween(g.start, g.end) + 1)) / total)}%`,
-            }}
-          />
+          <span key={`b${g.start}`} className={s.backfillMark} tabIndex={0} role="note" aria-label={`${g.start} – ${g.end}: ${BACKFILLED}`} data-tip={BACKFILLED} style={span(g)} />
         ))}
-        {p.gaps.map((g) => (
-          <span
-            key={g.start}
-            className={s.gapMark}
-            title={`No data ${g.start} – ${g.end}`}
-            style={{
-              left: `${(100 * daysBetween(p.historyStart, g.start)) / total}%`,
-              width: `${Math.max(0.6, (100 * (daysBetween(g.start, g.end) + 1)) / total)}%`,
-            }}
-          />
-        ))}
+        {p.gaps.map((g) => <span key={g.start} className={s.gapMark} title={`No data ${g.start} – ${g.end}`} style={span(g)} />)}
         <input
           className={s.slider}
           type="range"
@@ -610,7 +586,7 @@ export function CityCard(p: {
             <tr><th scope="row"><span>Current</span><time dateTime={p.day}>{fmtDay(p.day)}</time></th><td>{p.count == null ? "Unknown" : fmtNum(p.count)}</td></tr>
           </tbody>
         </table>
-        <p className={s.cityChange} aria-label="Change from start">{p.comparison.count == null || p.count == null ? "Not comparable" : <>{p.count > p.comparison.count ? "+" : p.count < p.comparison.count ? "−" : ""}{fmtNum(Math.abs(p.count - p.comparison.count))} · {changeLabel(p.comparison.count, p.count)} vs start</>}</p>
+        <p className={s.cityChange} aria-label="Change from start">{changeText(p.comparison.count, p.count)?.concat(" vs start") ?? "Not comparable"}</p>
         <details className={s.small} onToggle={e => setHistoryOpen(e.currentTarget.open)}><summary>History over time</summary>
           {historyOpen && <CityHistory dataset={p.dataset} city={p.city.city_id} day={p.day} {...p.comparison.history} />}
         </details>

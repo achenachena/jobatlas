@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { City } from "../api";
-import { changeLabel, REFERENCE_CITIES, type ReplayFrame } from "../replay";
+import { changeLabel, changeText, REFERENCE_CITIES, type ReplayFrame } from "../replay";
 import { addDays } from "../state";
 import { fmtDay, fmtNum } from "../format";
 import s from "./atlas.module.css";
@@ -13,13 +13,12 @@ export function ReplayPanel(p: {
   const [expanded, setExpanded] = useState(false);
   const rows: (readonly [string,string])[] = [...REFERENCE_CITIES];
   if (p.selected && !rows.some(([id]) => id === p.selected!.city_id)) rows.push([p.selected.city_id, p.selected.name]);
-  const delta = p.baseline?.national != null && p.national != null ? p.national - p.baseline.national : null;
   return <aside className={`${s.replayPanel} ${expanded ? s.replayExpanded : ""}`} aria-label="Postings summary">
     <div className={s.replayHeading}><strong>CANADA</strong><span>Past {p.windowDays} days</span></div>
 
     <div className={s.replayTotal} data-testid="national-total">{p.national == null ? "—" : fmtNum(p.national)}</div>
     {p.national == null && <div className={s.small}>No complete total available for this frame</div>}
-    {p.baseline && <div className={s.replayDelta} data-testid="national-change">{delta == null ? "Not comparable" : `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${fmtNum(Math.abs(delta))} · ${changeLabel(p.baseline.national, p.national)}`} vs start</div>}
+    {p.baseline && <div className={s.replayDelta} data-testid="national-change">{changeText(p.baseline.national, p.national) ?? "Not comparable"} vs start</div>}
     <table><thead><tr><th>City</th><th>Postings</th><th>Change</th></tr></thead><tbody>
       {rows.map(([id,name], i) => <tr key={id} className={i >= 3 ? s.replayExtra : undefined} title={p.baseline && p.baselineCounts?.get(id) != null && p.counts.get(id) != null ? `Start ${p.baselineCounts?.get(id)}; current ${p.counts.get(id)}; difference ${p.counts.get(id)! - p.baselineCounts?.get(id)!} advertisements` : undefined}>
         <th scope="row">{name}</th><td>{p.counts.get(id) == null ? "—" : fmtNum(p.counts.get(id)!)}</td><td>{p.baseline ? changeLabel(p.baselineCounts?.get(id), p.counts.get(id)) : "—"}</td>
