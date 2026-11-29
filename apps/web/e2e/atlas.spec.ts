@@ -291,8 +291,7 @@ test("dense cities: hundreds on entry, stable through rotation, other cities sel
     const sc = (window as unknown as { __atlas: import("../src/atlas/scene/AtlasScene").AtlasScene }).__atlas;
     const cities = Array.from({ length: 1000 }, (_, i) => ({ id: `dense-${i}`, name: `City ${i}`, lon: -125 + (i % 40) * 0.8, lat: 49.6 + Math.floor(i / 40) * 0.65 }));
     sc.setCities(cities);
-    sc.setPriority(cities.map((c, i) => ({ id: c.id, max: 1000 - i })));
-    sc.setCounts(new Map(cities.map((c, i) => [c.id, 1000 - i])), 40000);
+    sc.setCounts(new Map(cities.map((c, i) => [c.id, 1000 - i])), 40000, cities.map((c, i) => ({ id: c.id, max: 1000 - i })));
   });
   // placement runs in slices off the main thread: wait for it
   const detail = () => page.evaluate(() => (window as unknown as { __atlas: import("../src/atlas/scene/AtlasScene").AtlasScene }).__atlas.detail());

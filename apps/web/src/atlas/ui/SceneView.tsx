@@ -258,29 +258,13 @@ export function SceneView(p: Props) {
       if (gesture) scene.current?.endGesture();
       gesture = null;
     };
-    const onContext = (e: MouseEvent) => e.preventDefault();
-    el.addEventListener("contextmenu", onContext);
-    el.addEventListener("pointerdown", onDown);
-    el.addEventListener("pointermove", onMove);
-    el.addEventListener("pointerup", onUp);
-    el.addEventListener("pointercancel", onUp);
-    el.addEventListener("pointerleave", onLeave);
-    el.addEventListener("wheel", onWheel, { passive: false });
-    el.addEventListener("gesturestart", onGestureStart);
-    el.addEventListener("gesturechange", onGestureChange);
-    el.addEventListener("gestureend", onGestureEnd);
-    return () => {
-      el.removeEventListener("gesturestart", onGestureStart);
-      el.removeEventListener("gesturechange", onGestureChange);
-      el.removeEventListener("gestureend", onGestureEnd);
-      el.removeEventListener("contextmenu", onContext);
-      el.removeEventListener("pointerdown", onDown);
-      el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerup", onUp);
-      el.removeEventListener("pointercancel", onUp);
-      el.removeEventListener("pointerleave", onLeave);
-      el.removeEventListener("wheel", onWheel);
-    };
+    const handlers: [string, (e: never) => void][] = [
+      ["contextmenu", (e: MouseEvent) => e.preventDefault()],
+      ["pointerdown", onDown], ["pointermove", onMove], ["pointerup", onUp], ["pointercancel", onUp], ["pointerleave", onLeave],
+      ["wheel", onWheel], ["gesturestart", onGestureStart], ["gesturechange", onGestureChange], ["gestureend", onGestureEnd],
+    ];
+    for (const [type, fn] of handlers) el.addEventListener(type, fn as EventListener, { passive: false });
+    return () => { for (const [type, fn] of handlers) el.removeEventListener(type, fn as EventListener); };
   }, []);
 
   const onKey = (e: React.KeyboardEvent) => {
@@ -311,6 +295,13 @@ export function SceneView(p: Props) {
   const sel = p.selected ? anchors.get(p.selected) : undefined;
   const hov = hover && hover !== p.selected ? anchors.get(hover) : undefined;
   const autoShown = auto.filter((l) => l.id !== p.selected && l.id !== hover && anchors.has(l.id));
+  // while comparing, the main reference cities' notes add their change (phones: two of them)
+  const mobile = (host.current?.clientWidth ?? 1440) < 760;
+  const changeLine = (id: string): string[] => {
+    if (!p.comparison?.visible || !(mobile ? ["ca-on-toronto", "ca-bc-vancouver"] : COMPARED).includes(id)) return [];
+    const change = changeLabel(p.comparison.baseline.get(id), p.counts.get(id));
+    return [mobile ? change : `${change} vs start`];
+  };
   return (
     <>
       <div
@@ -333,45 +324,15 @@ export function SceneView(p: Props) {
         </button>
       )}
       <div className={s.mapTools} aria-label="Map view controls" role="group">
-        <button disabled={p.replayLocked}
-          className={`${s.iconBtn} ${s.rotateBtn}`}
-          type="button"
-          aria-label="Rotate left"
-          title="Rotate left (Q) · or Ctrl-drag / Shift-drag the map"
-          onClick={() => scene.current?.rotate(-100)}
-        >
-          <Icon name="rotateLeft" />
-        </button>
-        <button disabled={p.replayLocked}
-          className={`${s.iconBtn} ${s.rotateBtn}`}
-          type="button"
-          aria-label="Rotate right"
-          title="Rotate right (E) · or Ctrl-drag / Shift-drag the map"
-          onClick={() => scene.current?.rotate(100)}
-        >
-          <Icon name="rotateRight" />
-        </button>
-        <button disabled={p.replayLocked}
-          className={s.iconBtn}
-          type="button"
-          aria-label="Reset view"
-          title="Reset view (0) · back to the starting zoom, position and angle"
-          onClick={() => scene.current?.resetView()}
-        >
-          <Icon name="reset" />
-        </button>
-        <button disabled={p.replayLocked} className={s.iconBtn} type="button" aria-label="Zoom in" title="Zoom in" onClick={() => scene.current?.zoomAt(1.25)}>
-          <Icon name="plus" />
-        </button>
-        <button disabled={p.replayLocked} className={s.iconBtn} type="button" aria-label="Zoom out" title="Zoom out" onClick={() => scene.current?.zoomAt(0.8)}>
-          <Icon name="minus" />
-        </button>
+        {MAP_TOOLS.map(([icon, label, title, act]) => (
+          <button key={icon} disabled={p.replayLocked} className={`${s.iconBtn} ${icon.startsWith("rotate") ? s.rotateBtn : ""}`} type="button" aria-label={label} title={title}
+            onClick={() => scene.current && act(scene.current)}>
+            <Icon name={icon} />
+          </button>
+        ))}
       </div>
       <div className={`${s.labels} ${p.comparison?.visible ? s.compareLabels : ""}`} aria-hidden="true">
-        {autoShown.map((l) => {
-          const a = anchors.get(l.id)!;
-          return <Note key={l.id} a={a} side={l.side} dy={l.dy} lines={[name(l.id), ...(p.comparison?.visible && (host.current?.clientWidth ?? 1440) < 760 ? (["ca-on-toronto", "ca-bc-vancouver"].includes(l.id) ? [changeLabel(p.comparison.baseline.get(l.id), p.counts.get(l.id))] : []) : p.comparison?.visible && REFERENCE_CITIES.slice(0,4).some(([id]) => id === l.id) ? [`${changeLabel(p.comparison.baseline.get(l.id), p.counts.get(l.id))} vs start`] : [])]} />;
-        })}
+        {autoShown.map((l) => <Note key={l.id} a={anchors.get(l.id)!} side={l.side} dy={l.dy} lines={[name(l.id), ...changeLine(l.id)]} />)}
         {hov && <Note a={hov} side={sideFor(hov, host.current?.clientWidth ?? 0)} lines={[name(hov.id), countText(hov.count)]} detail />}
       </div>
       {sel && (
@@ -388,6 +349,16 @@ export function SceneView(p: Props) {
     </>
   );
 }
+
+const COMPARED: string[] = REFERENCE_CITIES.slice(0, 4).map(([id]) => id);
+
+const MAP_TOOLS: [Parameters<typeof Icon>[0]["name"], string, string, (sc: AtlasScene) => void][] = [
+  ["rotateLeft", "Rotate left", "Rotate left (Q) · or Ctrl-drag / Shift-drag the map", (sc) => sc.rotate(-100)],
+  ["rotateRight", "Rotate right", "Rotate right (E) · or Ctrl-drag / Shift-drag the map", (sc) => sc.rotate(100)],
+  ["reset", "Reset view", "Reset view (0) · back to the starting zoom, position and angle", (sc) => sc.resetView()],
+  ["plus", "Zoom in", "Zoom in", (sc) => sc.zoomAt(1.25)],
+  ["minus", "Zoom out", "Zoom out", (sc) => sc.zoomAt(0.8)],
+];
 
 function countText(n: number | null): string {
   return n == null ? "Unknown" : `${fmtNum(n)} ${n === 1 ? "job" : "jobs"}`;

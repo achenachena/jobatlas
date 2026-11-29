@@ -1,4 +1,5 @@
 import { atlasGet, type Capabilities, type OverviewResponse } from "./api";
+import { fmtNum } from "./format";
 import { daysBetween } from "./state";
 
 export type ReplayFrame = OverviewResponse["frames"][number];
@@ -12,6 +13,12 @@ export function changeLabel(start: number | null | undefined, current: number | 
   if (start === 0) return `0 → ${current.toLocaleString("en-CA")}`;
   const percent = (current - start) / start * 100;
   return `${percent > 0 ? "+" : "−"}${Math.abs(percent).toFixed(1)}%`;
+}
+/** "+120 · +8.5%": the signed difference and its change label; null when not comparable. */
+export function changeText(start: number | null | undefined, current: number | null | undefined): string | null {
+  if (start == null || current == null) return null;
+  const d = current - start;
+  return `${d > 0 ? "+" : d < 0 ? "−" : ""}${fmtNum(Math.abs(d))} · ${changeLabel(start, current)}`;
 }
 export function completeFrame(f: ReplayFrame): boolean {
   return f.quality === "complete" && f.days_available === 30 && f.backfilled_days === 0 && f.national != null;

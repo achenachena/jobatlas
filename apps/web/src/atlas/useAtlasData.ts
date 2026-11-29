@@ -1,7 +1,7 @@
 /** Data hooks for the atlas. Every query is bound to one release id, so frames, series and
  * the timeline always come from the same published version (spec §5, §10). */
 import { keepPreviousData, type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 
 import {
   atlasGet,
@@ -30,7 +30,7 @@ export function useCapabilities(dataset: Dataset, enabled = true) {
   return useQuery({ ...capabilitiesQuery(dataset), enabled });
 }
 
-export const citiesQuery = (dataset: Dataset, release: string | null | undefined) => ({
+const citiesQuery = (dataset: Dataset, release: string | null | undefined) => ({
   queryKey: ["atlas", "cities", dataset, release],
   queryFn: ({ signal }: { signal: AbortSignal }) => atlasGet<CitiesResponse>("/cities", { dataset, release: release ?? undefined }, signal),
   staleTime: Infinity,
@@ -172,18 +172,12 @@ export function useCityHistory(dataset: Dataset, release: string, city: string, 
 /** Version poll interval: 60 s (spec §10); tests may shorten it. */
 const POLL_MS = Number(import.meta.env.VITE_ATLAS_POLL_MS ?? 60_000);
 
-/** Polls /version while the page is visible (spec §10). */
+/** Polls /version while the page is visible (spec §10): React Query pauses the interval in a
+ * background tab. */
 export function useLatestVersion(dataset: Dataset) {
-  const [visible, setVisible] = useState(() => typeof document === "undefined" || !document.hidden);
-  useEffect(() => {
-    const on = () => setVisible(!document.hidden);
-    document.addEventListener("visibilitychange", on);
-    return () => document.removeEventListener("visibilitychange", on);
-  }, []);
   return useQuery({
     queryKey: ["atlas", "version", dataset],
     queryFn: ({ signal }) => atlasGet<VersionResponse>("/version", { dataset }, signal),
-    refetchInterval: visible ? POLL_MS : false,
-    refetchIntervalInBackground: false,
+    refetchInterval: POLL_MS,
   });
 }
