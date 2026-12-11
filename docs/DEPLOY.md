@@ -71,15 +71,14 @@ gh workflow run deploy -f sha=<full commit sha>
 
 ## Shell access
 
-SSM (no open port needed):
+Only through SSM: the security group opens 80 and 443, never 22. It needs the AWS CLI with
+the Session Manager plugin (`brew install --cask session-manager-plugin`):
 
 ```sh
 aws ssm start-session --region us-east-1 \
   --target "$(gh variable get DEPLOY_INSTANCE_ID --env production)"
 sudo -iu ubuntu
 ```
-
-SSH is allowed only from the owner's IP; the key is kept outside the repository.
 
 Useful commands on the server (as `ubuntu`, in `~/jobatlas`):
 
