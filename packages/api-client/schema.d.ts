@@ -349,8 +349,6 @@ export interface components {
             window_end: string;
             /** Data Through */
             data_through: string;
-            /** Generated At */
-            generated_at: string;
             /** Source Set Id */
             source_set_id: string;
             /** Classification Version */
@@ -360,8 +358,6 @@ export interface components {
              * @enum {string}
              */
             completeness: "complete" | "partial" | "missing" | "not_covered" | "stale";
-            /** Stale */
-            stale: boolean;
             /**
              * Partial Day
              * @description the last day of the window is not over yet
