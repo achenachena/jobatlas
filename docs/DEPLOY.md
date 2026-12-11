@@ -126,7 +126,20 @@ with no activity for 60 days; re-enable it on the Actions page if that happens.
 
 ## Backup and restore
 
-Back up before any release with an irreversible migration:
+Every day at 08:00 UTC a Data Lifecycle Manager policy snapshots the instance's only volume
+(system and database together; tag `jobatlas-backup=daily`) and keeps the last 14. Employer
+boards history cannot be fetched again once postings close, so these snapshots are its only
+copy. To return the whole server to a snapshot (the instance reboots; data written since is
+lost):
+
+```sh
+aws ec2 describe-snapshots --region us-east-1 --owner-ids self \
+  --filters Name=tag:Name,Values=jobatlas-daily --query 'Snapshots[].[SnapshotId,StartTime]'
+aws ec2 create-replace-root-volume-task --region us-east-1 \
+  --instance-id i-0ab4772542d5a3371 --snapshot-id <snapshot id>
+```
+
+Also back up before any release with an irreversible migration:
 
 ```sh
 f=~/backups/jobatlas-$(date -u +%Y%m%dT%H%MZ).dump
