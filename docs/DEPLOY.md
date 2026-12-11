@@ -5,16 +5,17 @@
 | Part | Location |
 | --- | --- |
 | Web | Vercel project (`VERCEL_PROJECT_ID`, `VERCEL_ORG_ID`), https://jobatlas-eight.vercel.app |
-| API | https://jobatlas.184-195-161-235.sslip.io (Caddy, automatic TLS); the web reaches it on its own origin through the `/api` rewrite in `apps/web/vercel.json` |
+| API | https://jobatlas.98-82-38-252.sslip.io (Caddy, automatic TLS); the web reaches it on its own origin through the `/api` rewrite in `apps/web/vercel.json` |
 | Server | EC2 (`DEPLOY_INSTANCE_ID`), us-east-1, t3.small (CPU credits `standard`), Ubuntu, IPv4 only |
 | Source on server | `/home/ubuntu/jobatlas` (git checkout, detached at the released SHA) |
 | Server config | `/home/ubuntu/deploy/.env` (`POSTGRES_PASSWORD`, `JOBATLAS_ENV`, `CORS_ORIGINS`, `ATLAS_USER_AGENT`, `API_DOMAIN`); never committed |
 | Stack | `infra/compose.prod.yaml`, Compose project `jobatlas` |
 | Data | Docker volumes `jobatlas_pgdata` (database) and `jobatlas_caddy_data` (TLS certificates) |
-| Backups | `/home/ubuntu/backups/` on the server |
+| Backups | daily EBS snapshots of the data volume (DLM `policy-039025122315103da`, 08:00 UTC, last 14 kept); manual `pg_dump` files in `/home/ubuntu/backups/` |
 
-The instance public IP changes if the instance is stopped and started; then update the API
-domain in `.env`, the `/api` rewrite in `apps/web/vercel.json` and the `API_URL` GitHub variable.
+The instance has an Elastic IP (98.82.38.252, `eipalloc-0e13318495a96bee6`), so it keeps its
+address across stop and start. Should the address ever change, update the API domain in `.env`,
+the `/api` rewrite in `apps/web/vercel.json` and the `API_URL` GitHub variable.
 
 ## How a release works
 
@@ -125,7 +126,20 @@ with no activity for 60 days; re-enable it on the Actions page if that happens.
 
 ## Backup and restore
 
-Back up before any release with an irreversible migration:
+Every day at 08:00 UTC a Data Lifecycle Manager policy snapshots the instance's only volume
+(system and database together; tag `jobatlas-backup=daily`) and keeps the last 14. Employer
+boards history cannot be fetched again once postings close, so these snapshots are its only
+copy. To return the whole server to a snapshot (the instance reboots; data written since is
+lost):
+
+```sh
+aws ec2 describe-snapshots --region us-east-1 --owner-ids self \
+  --filters Name=tag:Name,Values=jobatlas-daily --query 'Snapshots[].[SnapshotId,StartTime]'
+aws ec2 create-replace-root-volume-task --region us-east-1 \
+  --instance-id i-0ab4772542d5a3371 --snapshot-id <snapshot id>
+```
+
+Also back up before any release with an irreversible migration:
 
 ```sh
 f=~/backups/jobatlas-$(date -u +%Y%m%dT%H%MZ).dump

@@ -1,6 +1,6 @@
 {
   "git": { "deploymentEnabled": { "main": false } },
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://jobatlas.184-195-161-235.sslip.io/api/:path*" }
+    { "source": "/api/:path*", "destination": "https://jobatlas.98-82-38-252.sslip.io/api/:path*" }
   ]
 }
