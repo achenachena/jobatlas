@@ -140,7 +140,7 @@ jobs:
       - name: Deploy backend
         if: env.API == 'true'
         run: |
-          cmd="runuser -l ubuntu -c 'set -e; cd ~/jobatlas; git fetch -q origin; git checkout -q --detach $SHA; docker compose --env-file ~/deploy/.env -f infra/compose.prod.yaml up -d --build --remove-orphans'"
+          cmd="runuser -l ubuntu -c 'set -e; cd ~/jobatlas; git fetch -q origin; git checkout -q --detach $SHA; docker compose --env-file ~/deploy/.env -f infra/compose.prod.yaml up -d --build --remove-orphans; docker image prune -f; docker builder prune -f'"
           id=$(aws ssm send-command --instance-ids "$INSTANCE" --document-name AWS-RunShellScript \
             --parameters "$(jq -nc --arg c "$cmd" '{commands: [$c], executionTimeout: ["3600"]}')" \
             --query Command.CommandId --output text)
