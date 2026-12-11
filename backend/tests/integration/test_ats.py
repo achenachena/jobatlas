@@ -254,6 +254,12 @@ def test_ats_api_serves_employer_boards(swept, client):
     assert client.get("/api/v2/atlas/frame").status_code == 503
     assert client.get("/api/v2/atlas/version").json()["dataset_id"] == "jobbank"
 
+    # The sources dialog lists the boards' platforms and credits them.
+    src = client.get("/api/v2/atlas/sources").json()
+    assert {s["key"] for s in src["sources"]} == {"ats-ashby", "ats-greenhouse", "ats-lever"}
+    assert caps["attribution"] in src["attributions"]
+    assert "never added together" in src["definitions"]["coverage"]
+
 
 def test_occupations_are_offered_per_dataset(swept, client, monkeypatch):
     from app.api.routes import atlas as routes

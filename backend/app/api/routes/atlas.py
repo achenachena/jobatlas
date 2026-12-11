@@ -43,7 +43,6 @@ from app.atlas.schemas import (
     VersionResponse,
 )
 from app.atlas.windows import DEFAULT_WINDOW, WINDOWS, window
-from app.core.timeutil import utcnow
 from app.db.session import get_session, sync_session
 
 router = APIRouter(prefix="/atlas", tags=["atlas"])
@@ -252,9 +251,9 @@ def _frame(d, info: ds.Info, dataset: str, occupation: str, window_key: str, day
     return FrameResponse(
         dataset_id=info.dataset_id, data_mode=info.data_mode, release_id=info.release_id,
         window=window_key, window_start=w.start.isoformat(), window_end=w.end.isoformat(),
-        data_through=info.data_through.isoformat(), generated_at=utcnow().isoformat(),
+        data_through=info.data_through.isoformat(),
         source_set_id=info.source_set_id, classification_version=info.classification_version,
-        completeness=q, stale=info.stale, partial_day=w.partial_day,
+        completeness=q, partial_day=w.partial_day,
         date=day.isoformat(), occupation=occupation, cities=cities_out,
         national=NationalSummary(
             total_unique=f.national,
@@ -422,10 +421,10 @@ def version(
 
 @router.get("/sources", response_model=SourcesResponse)
 def sources(session: Session = Depends(get_session)) -> SourcesResponse:
-    # Only the sources of the release this API serves: an admitted source whose data is not
-    # shown (e.g. the Employer boards dataset before it has a view) is not "used".
-    served = current_release(session, ds.REAL_DATASET)
-    keys = served.source_set_id.split("+") if served else []
+    # The sources of the releases this API serves, for both datasets (never added together).
+    served = [r for r in (current_release(session, ds.REAL_DATASET),
+                          current_release(session, ds.ATS_DATASET)) if r]  # fmt: skip
+    keys = sorted({k for r in served for k in r.source_set_id.split("+")})
     rows = session.query(AtlasSource).filter(AtlasSource.key.in_(keys)).order_by(AtlasSource.key)
     out = []
     for r in rows:
@@ -435,6 +434,9 @@ def sources(session: Session = Depends(get_session)) -> SourcesResponse:
                               reason=why, licence=r.licence, terms_url=r.terms_url,
                               attribution=r.attribution, capabilities=r.capabilities or {},
                               verified_on=verified))  # fmt: skip
+    boards = next((r for r in served if r.dataset_id == ds.ATS_DATASET), None)
+    platforms = ats.platforms((boards.quality or {}).get("counted_sources")
+                              or boards.source_set_id.split("+")) if boards else []  # fmt: skip
     return SourcesResponse(
         sources=out,
         definitions={
@@ -442,15 +444,18 @@ def sources(session: Session = Depends(get_session)) -> SourcesResponse:
             "posting is one advertisement for one work location; not hires, not vacancies.",
             "window": "Calendar days in America/Toronto: 7d = the selected day and the six "
             "days before it. Date-only records count on the day they state.",
-            "data_through": "Last day covered by the data. Job Bank publishes monthly, so the "
-            "latest week can be weeks before today.",
+            "data_through": "Last day covered by the data. Job Bank publishes monthly, so its "
+            "latest week can be weeks before today; Employer boards run through yesterday.",
             "city": "Municipality named in the posting, matched to a GeoNames populated place "
             "in the same province. Postings without a matched city are counted nationally as "
             "'city unconfirmed'; they are never placed at a city.",
             "zero_vs_unknown": "0 means the covered data has no posting; null means the data "
             "does not cover it (gap, not covered).",
-            "coverage": "Job Bank postings only — not the whole Canadian job market.",
+            "coverage": "Each dataset counts only its own source: Job Bank postings, or the "
+            "public job boards of the employers that Employer boards follows. Neither is the "
+            "whole Canadian job market, and the two are never added together.",
         },
         attributions=[OGL_ATTRIBUTION, GEONAMES_ATTRIBUTION, NATURAL_EARTH]
+        + ([ats.attribution(platforms)] if platforms else [])
         + ([groups.STATCAN_ATTRIBUTION] if grouping_version(session) else []),
     )

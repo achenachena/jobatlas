@@ -134,9 +134,11 @@ def test_release_frames_and_api(session, seeded, tmp_path, client):
     assert f["national"]["total_unique"] == 5  # 4 placed + 1 city unconfirmed
     assert f["national"]["city_unconfirmed"] == 1
     for key in ("dataset_id", "data_mode", "release_id", "metric", "unit", "reporting_timezone",
-                "data_through", "generated_at", "source_set_id", "classification_version",
-                "completeness", "stale"):  # fmt: skip
+                "data_through", "source_set_id", "classification_version",
+                "completeness"):  # fmt: skip
         assert key in f
+    # a pinned frame is cached for a year: no field may depend on when it was requested
+    assert "stale" not in f and "generated_at" not in f
 
     bart = client.get("/api/v2/atlas/frame", params={"occupation": "bartender"}).json()
     assert {c["city_id"]: c["count"] for c in bart["cities"]}["ca-qc-montreal"] == 1
@@ -170,7 +172,7 @@ def test_release_frames_and_api(session, seeded, tmp_path, client):
     assert client.get("/api/v2/atlas/frame", params={"release": rel.id}).content == pinned.content
 
     src = {s["key"]: s for s in client.get("/api/v2/atlas/sources").json()["sources"]}
-    assert set(src) == {"jobbank-open-data"}  # registered ATS sources are not shown here
+    assert set(src) == {"jobbank-open-data"}  # no Employer boards release yet: no board sources
     assert src["jobbank-open-data"]["admitted"]
 
 

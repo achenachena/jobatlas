@@ -114,6 +114,15 @@ overview before it is published, and the `migrate` step adds any the current rel
 (`jobatlas atlas-overviews`; a few seconds, nothing when present). Other keys are built on first
 request and stored. They live in `atlas_overviews` and go with their release.
 
+## Monitoring
+
+`.github/workflows/monitor.yml` runs every three hours (and on demand) through the site's
+`/api` rewrite: `/health/ready` must answer and neither dataset may be overdue
+(`Capabilities.stale`: Job Bank more than 46 days past its data, Employer boards more than
+2 days, i.e. the hourly sweeps have stopped). A failed run is the alert; GitHub emails it to
+the account that last changed the schedule. GitHub pauses scheduled workflows in a repository
+with no activity for 60 days; re-enable it on the Actions page if that happens.
+
 ## Backup and restore
 
 Back up before any release with an irreversible migration:

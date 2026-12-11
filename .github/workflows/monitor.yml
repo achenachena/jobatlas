@@ -1,0 +1,29 @@
+name: monitor
+
+# Every three hours, through the path visitors use (the site's /api rewrite to the API): the API
+# is ready and neither dataset is overdue (Capabilities.stale: Job Bank more than 46 days past
+# its data, Employer boards more than 2 days, i.e. sweeps have stopped). A failed run is the
+# alert: GitHub emails it.
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    env:
+      SITE: https://jobatlas-eight.vercel.app
+    steps:
+      - name: API ready
+        run: curl -fsS --retry 3 --retry-delay 30 --retry-all-errors "$SITE/api/v2/health/ready"
+      - name: Data not overdue
+        run: |
+          for d in real ats; do
+            caps=$(curl -fsS --retry 3 --retry-delay 30 --retry-all-errors "$SITE/api/v2/atlas/capabilities?dataset=$d")
+            echo "$d: $(jq -c '{release_id, data_through, stale}' <<<"$caps")"
+            jq -e '.data_mode == "real" and .stale == false' <<<"$caps" > /dev/null \
+              || { echo "::error::$d is not served or is overdue"; exit 1; }
+          done

@@ -16,6 +16,9 @@ BACKFILLED_DAYS = (
 
 
 class StatsMeta(BaseModel):
+    """Release-pinned frames are cached for a year, so nothing here depends on the time of the
+    request (whether the data is overdue is in Capabilities.stale)."""
+
     dataset_id: str
     data_mode: DataMode
     release_id: str
@@ -26,11 +29,9 @@ class StatsMeta(BaseModel):
     window_start: str
     window_end: str = Field(description="exclusive upper bound")
     data_through: str
-    generated_at: str
     source_set_id: str
     classification_version: str
     completeness: Quality
-    stale: bool
     partial_day: bool = Field(description="the last day of the window is not over yet")
 
 
